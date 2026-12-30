@@ -69,9 +69,11 @@
         </service>
 
         <!-- Dish + add-ons container: runs right after Shopware's product
-             collector (5000), which is where stock limits are applied -->
+             collector (5000), which is where stock limits are applied, and after
+             its container price calculation (3800) -->
         <service id="Waiter24\Export\Cart\AddonContainer">
             <tag name="shopware.cart.collector" priority="4950"/>
+            <tag name="shopware.cart.processor" priority="3750"/>
         </service>
 
         <service id="Waiter24\Export\Cart\ContainerLineItemFactory">
