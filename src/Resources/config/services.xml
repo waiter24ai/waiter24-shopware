@@ -64,7 +64,18 @@
             <argument type="service" id="Shopware\Core\Checkout\Cart\SalesChannel\CartService"/>
             <argument type="service" id="Shopware\Core\Checkout\Cart\LineItemFactoryRegistry"/>
             <argument type="service" id="Waiter24\Export\Service\PluginConfig"/>
+            <argument type="service" id="sales_channel.product.repository"/>
             <tag name="controller.service_arguments"/>
+        </service>
+
+        <!-- Dish + add-ons container: runs right after Shopware's product
+             collector (5000), which is where stock limits are applied -->
+        <service id="Waiter24\Export\Cart\AddonContainer">
+            <tag name="shopware.cart.collector" priority="4950"/>
+        </service>
+
+        <service id="Waiter24\Export\Cart\ContainerLineItemFactory">
+            <tag name="shopware.cart.line_item.factory" priority="-1000"/>
         </service>
     </services>
 </container>

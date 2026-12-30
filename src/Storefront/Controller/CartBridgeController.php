@@ -6,13 +6,15 @@ use Shopware\Core\Checkout\Cart\LineItem\LineItem;
 use Shopware\Core\Checkout\Cart\LineItemFactoryRegistry;
 use Shopware\Core\Checkout\Cart\Price\Struct\QuantityPriceDefinition;
 use Shopware\Core\Checkout\Cart\SalesChannel\CartService;
-use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRule;
-use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Content\Product\ProductEntity;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Shopware\Core\System\SalesChannel\Entity\SalesChannelRepository;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
+use Waiter24\Export\Cart\AddonContainer;
 use Waiter24\Export\Service\PluginConfig;
 
 /**
@@ -29,15 +31,13 @@ use Waiter24\Export\Service\PluginConfig;
  * only calls these routes same-origin.
  *
  * Add-ons (see docs/addons.md in the main waiter-saas repo) are quantity-priced
- * dish extras, not real products — modeled as CONTAINER children of the dish's
- * line item (Shopware's cart calculation derives a container's own total as
- * the sum of its children's calculated prices). NOT verified against a live
- * 6.6.x install: (1) that container-price aggregation still behaves this way
- * on the exact patch version installed, and (2) the add-on's tax rate, which
- * is hardcoded to 0% below pending a product-independent way to resolve the
- * dish's real tax class in this controller (it only has a product id, not the
- * loaded product entity). Fix by wiring a product repository lookup if the
- * displayed tax total needs to be exact.
+ * dish extras, not real products. A dish with add-ons becomes one CONTAINER
+ * line item that holds the dish itself (an ordinary PRODUCT child, priced and
+ * stock-checked by Shopware) plus one CUSTOM child per add-on. Shopware sums
+ * the children, so the line costs dish + add-ons. Add-on `qty` is per one
+ * dish, as in the Magento and WooCommerce integrations, and add-ons are taxed
+ * with the dish's own tax rules. Cart\AddonContainer keeps the add-ons in step
+ * with the dish on later cart calculations.
  */
 #[Route(defaults: ['_routeScope' => ['storefront']])]
 class CartBridgeController
@@ -46,6 +46,7 @@ class CartBridgeController
         private readonly CartService $cartService,
         private readonly LineItemFactoryRegistry $lineItemFactory,
         private readonly PluginConfig $config,
+        private readonly SalesChannelRepository $productRepository,
     ) {
     }
 
@@ -62,40 +63,41 @@ class CartBridgeController
         }
 
         try {
-            $lineItem = $this->lineItemFactory->create([
+            $dish = $this->lineItemFactory->create([
                 'type'         => LineItem::PRODUCT_LINE_ITEM_TYPE,
                 'referencedId' => $productId,
                 'quantity'     => $qty,
             ], $context);
 
-            if (! empty($addons)) {
-                $lineItem->setType(LineItem::CONTAINER_LINE_ITEM_TYPE);
-                foreach ($addons as $addon) {
-                    $child = new LineItem(Uuid::randomHex(), LineItem::CUSTOM_LINE_ITEM_TYPE, null, (int) $addon['qty']);
-                    $child->setLabel((string) $addon['name']);
-                    $child->setGood(false);
-                    $child->setStackable(false);
-                    $child->setRemovable(false);
-                    $child->setPriceDefinition(new QuantityPriceDefinition(
-                        (float) $addon['price'],
-                        new TaxRuleCollection([new TaxRule(0.0)]), // see class docblock — not the dish's real tax rate
-                        (int) $addon['qty'],
-                    ));
-                    $lineItem->addChild($child);
-                }
+            $lineItem = $addons === [] ? $dish : $this->withAddons($dish, $productId, $qty, $addons, $context);
+            if ($lineItem === null) {
+                return new JsonResponse(['success' => false, 'error' => 'product not available']);
             }
 
             $cart = $this->cartService->getCart($context->getToken(), $context);
             $cart = $this->cartService->add($cart, $lineItem, $context);
 
             // The cart calculation silently drops unknown/unsellable products —
-            // confirm the item actually landed instead of trusting the add call.
-            // Type is PRODUCT normally, or CONTAINER when add-ons were attached
-            // above — referencedId is what actually identifies the dish either way.
-            foreach ($cart->getLineItems() as $item) {
-                if ($item->getReferencedId() === $productId
-                    && ($item->getType() === LineItem::PRODUCT_LINE_ITEM_TYPE || $item->getType() === LineItem::CONTAINER_LINE_ITEM_TYPE)) {
+            // confirm the dish actually landed instead of trusting the add call.
+            if ($addons !== []) {
+                // Look up this very line: the same dish may already be in the
+                // cart without add-ons.
+                $added = $cart->get($lineItem->getId());
+                if ($added !== null && $added->getQuantity() < $qty) {
+                    // Fewer dishes in stock than asked for: refuse instead of
+                    // confirming an order the guest did not make.
+                    $this->cartService->remove($cart, $added->getId(), $context);
+
+                    return new JsonResponse(['success' => false, 'error' => 'not enough stock']);
+                }
+                if ($added !== null) {
                     return new JsonResponse(['success' => true]);
+                }
+            } else {
+                foreach ($cart->getLineItems()->filterType(LineItem::PRODUCT_LINE_ITEM_TYPE) as $item) {
+                    if ($item->getReferencedId() === $productId) {
+                        return new JsonResponse(['success' => true]);
+                    }
                 }
             }
 
@@ -121,13 +123,17 @@ class CartBridgeController
                 // add-on children live nested under getChildren(), never at
                 // this level, so there is no double-counting.
                 if ($item->getType() !== LineItem::PRODUCT_LINE_ITEM_TYPE
-                    && $item->getType() !== LineItem::CONTAINER_LINE_ITEM_TYPE) {
+                    && $item->getType() !== LineItem::CONTAINER_LINE_ITEM) {
                     continue;
                 }
                 $items[] = [
                     'name'  => (string) $item->getLabel(),
                     'qty'   => $item->getQuantity(),
-                    'price' => $item->getPrice()?->getUnitPrice(),
+                    // A container's unit price is a plain sum of its children's
+                    // unit prices and ignores how many of each add-on there are.
+                    'price' => $item->getType() === LineItem::CONTAINER_LINE_ITEM && $item->getPrice() !== null
+                        ? round($item->getPrice()->getTotalPrice() / max(1, $item->getQuantity()), 2)
+                        : $item->getPrice()?->getUnitPrice(),
                 ];
             }
         } catch (\Throwable) {
@@ -135,6 +141,41 @@ class CartBridgeController
         }
 
         return new JsonResponse(['items' => $items]);
+    }
+
+    /**
+     * Wrap the dish and its add-ons into one container line item.
+     *
+     * @param list<array{name:string,price:float,qty:int}> $addons
+     */
+    private function withAddons(LineItem $dish, string $productId, int $qty, array $addons, SalesChannelContext $context): ?LineItem
+    {
+        $product = $this->productRepository->search(new Criteria([$productId]), $context)->first();
+        if (! $product instanceof ProductEntity || $product->getTaxId() === null) {
+            return null;
+        }
+
+        $taxRules  = $context->buildTaxRules($product->getTaxId());
+        $container = new LineItem(Uuid::randomHex(), LineItem::CONTAINER_LINE_ITEM, $productId, $qty);
+        $container->setLabel((string) ($product->getTranslation('name') ?? $product->getName()));
+        $container->setStackable(true);
+        $container->setRemovable(true);
+        $container->setPayloadValue(AddonContainer::PAYLOAD_KEY, true);
+        $container->addChild($dish);
+
+        foreach ($addons as $addon) {
+            // A child's quantity must be a multiple of its container's.
+            $childQty = $addon['qty'] * $qty;
+            $child    = new LineItem(Uuid::randomHex(), LineItem::CUSTOM_LINE_ITEM_TYPE, null, $childQty);
+            $child->setLabel($addon['name']);
+            $child->setGood(false);
+            $child->setStackable(true);
+            $child->setRemovable(false);
+            $child->setPriceDefinition(new QuantityPriceDefinition($addon['price'], $taxRules, $childQty));
+            $container->addChild($child);
+        }
+
+        return $container;
     }
 
     /** @return array{0: string, 1: int, 2: list<array{name:string,price:float,qty:int}>} */
