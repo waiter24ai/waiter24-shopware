@@ -1,24 +1,36 @@
 {
     "name": "waiter24/shopware-export",
-    "description": "Export the Shopware 6 catalog to Waiter24 and embed the AI chat widget",
+    "description": "waiter24.ai AI waiter chat for Shopware 6 restaurants and food delivery: exports the menu, answers guests and adds dishes to the Shopware cart",
+    "keywords": [
+        "shopware",
+        "shopware6",
+        "restaurant",
+        "food-ordering",
+        "ai-chatbot",
+        "chat-widget",
+        "waiter24"
+    ],
     "type": "shopware-platform-plugin",
-    "keywords": ["shopware", "shopware-6", "shopware-plugin", "restaurant", "food-delivery", "ai", "chatbot", "chat-widget"],
     "license": "proprietary",
-    "version": "1.3.2",
     "homepage": "https://waiter24.ai",
-    "support": {
-        "email": "support@waiter24.ai",
-        "source": "https://github.com/waiter24ai/waiter24-shopware",
-        "docs": "https://github.com/waiter24ai/waiter24-shopware#readme"
-    },
     "authors": [
         {
-            "name": "waiter24",
+            "name": "waiter24.ai",
+            "email": "support@waiter24.ai",
             "homepage": "https://waiter24.ai"
         }
     ],
+    "support": {
+        "email": "support@waiter24.ai",
+        "docs": "https://waiter24.ai/en/docs",
+        "issues": "https://github.com/waiter24ai/waiter24-shopware/issues",
+        "source": "https://github.com/waiter24ai/waiter24-shopware"
+    },
+    "version": "1.3.3",
     "require": {
-        "shopware/core": "~6.6.0 || ~6.7.0"
+        "php": ">=8.2",
+        "shopware/core": "~6.6.0 || ~6.7.0",
+        "shopware/storefront": "~6.6.0 || ~6.7.0"
     },
     "autoload": {
         "psr-4": {

@@ -73,7 +73,7 @@ Settings can differ per sales channel. Technical details are in [docs/DEVELOPMEN
 
 ## Support
 
-Visit [waiter24.ai](https://waiter24.ai).
+Write to support@waiter24.ai or see the [documentation](https://waiter24.ai/en/docs).
 
 ## License
 

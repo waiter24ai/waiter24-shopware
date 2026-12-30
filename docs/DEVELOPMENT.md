@@ -47,7 +47,12 @@ The export uses the same JSON format as the other waiter24 integrations. See
   add-to-cart from chat is theme-independent:
   - `POST /waiter24/cart/add` — body `{"product_id": "<uuid>", "qty": 2}` →
     `{"success": true}`. `product_id` may be a variant id (the variation picked
-    in chat) — variants are ordinary Shopware products.
+    in chat) — variants are ordinary Shopware products. With `addons` the dish
+    goes in as one container line item: the dish itself plus one child per
+    add-on, so the line costs dish + add-ons. Add-on `qty` is per one dish.
+    If fewer dishes are in stock than requested, nothing is added and the reply
+    is `{"success": false, "error": "not enough stock"}`. `Cart/AddonContainer`
+    keeps add-ons in step with the dish when stock or quantity changes later.
   - `GET /waiter24/cart` — → `{"items": [{"name", "qty", "price"}]}`, read-only,
     feeds the AI's cart-aware upsell.
   Both return 404 while **Enable Chat Widget** is off. The export announces them
