@@ -14,7 +14,7 @@
 
 ## Requirements
 
-- Shopware 6.6.x
+- Shopware 6.6.x or 6.7.x
 - PHP 8.2 or newer
 - Scheduled task and message queue workers running, for automatic sync
 - Outbound HTTPS access from your server to `https://waiter24.ai`
@@ -24,11 +24,10 @@
 
 ### Composer
 
-The plugin is not on Packagist, so add this repository first. From the Shopware root:
+From the Shopware root:
 
 ```bash
-composer config repositories.waiter24 vcs https://github.com/waiter24ai/waiter24-shopware.git
-composer require waiter24/shopware-export:dev-main
+composer require waiter24/shopware-export
 bin/console plugin:refresh
 bin/console plugin:install --activate Waiter24Export
 bin/console cache:clear
